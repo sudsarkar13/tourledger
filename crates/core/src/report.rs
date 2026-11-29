@@ -1,7 +1,7 @@
 //! A tour's expenses sorted into the headings a claim is read by. The screen, the
 //! PDF and the spreadsheet are all drawn from this one structure.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::NaiveDate;
 use serde::Serialize;
@@ -334,10 +334,16 @@ pub fn build(data: &Data, tour: &TourView, detail: bool, proof: bool, today: Nai
                 })
         })
         .collect();
-    // By date, unless an order was chosen: then as the report lists them.
-    if t.order.is_empty() {
-        unproved.sort_by(|a, b| (&a.date, &a.id).cmp(&(&b.date, &b.id)));
-    }
+    // Day by day across the headings, as things happened.
+    let when: HashMap<&str, usize> = arrange::timeline(
+        data.expenses.iter().filter(|e| e.data.tour_id == tour.id),
+        &t.order,
+    )
+    .iter()
+    .enumerate()
+    .map(|(at, e)| (e.id.as_str(), at))
+    .collect();
+    unproved.sort_by_key(|l| when.get(l.id.as_str()).copied());
 
     let mut transfers: Vec<_> = data
         .transfers

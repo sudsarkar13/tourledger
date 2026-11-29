@@ -164,7 +164,7 @@ pub struct Tour {
     pub submitted_on: String,
     pub notes: String,
     pub local_only: bool,
-    /// Expense ids in the order chosen for the report; empty means by date.
+    /// The order chosen within days (see `arrange`); empty means as entered.
     pub order: Vec<String>,
 }
 

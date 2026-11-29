@@ -10,6 +10,13 @@ use crate::settlement::COMPANY_PAYER;
 use crate::store::{Change, Record, Store};
 use crate::{arrange, blobs, entry, export, loans, message, pdf, report, share, views};
 
+/// An entry and a date, as sent while arranging.
+#[derive(Debug, Deserialize)]
+pub struct Dated {
+    id: String,
+    date: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
@@ -51,6 +58,13 @@ pub enum Request {
     ArrangeExpenses {
         tour_id: String,
         ids: Vec<String>,
+        /// Entries dragged under another day, which takes that date.
+        #[serde(default)]
+        moves: Vec<Dated>,
+        /// The tour's entries as the person saw them. If they have changed since,
+        /// by a sync for one, nothing is saved.
+        #[serde(default)]
+        seen: Option<Vec<Dated>>,
     },
     /// Saves several expenses and company payments together, all or none.
     SaveMany {
@@ -267,33 +281,83 @@ fn save(store: &mut Store, kind: &str, id: Option<String>, body: Value) -> Resul
     Ok(json!({ "id": id }))
 }
 
-fn arrange_expenses(store: &mut Store, tour_id: &str, ids: &[String]) -> Result<Value> {
+fn arrange_expenses(
+    store: &mut Store,
+    tour_id: &str,
+    ids: &[String],
+    moves: &[Dated],
+    seen: Option<&[Dated]>,
+) -> Result<Value> {
     let record = store.get(TOUR, tour_id).ok_or(Error::NotFound)?;
     // Changed in place, so nothing else on the tour is touched.
     let mut body = record.body.clone();
+    // Only this tour's entries; one removed meanwhile is simply left out.
+    let mut data = views::data(store, NaiveDate::default());
+    data.expenses.retain(|e| e.data.tour_id == tour_id);
+    if let Some(seen) = seen {
+        let now = data
+            .tours
+            .iter()
+            .find(|t| t.id == tour_id)
+            .map_or(&[][..], |t| &t.timeline[..]);
+        let unchanged = now.len() == seen.len()
+            && now.iter().zip(seen).all(|(id, was)| {
+                *id == was.id
+                    && data
+                        .expenses
+                        .iter()
+                        .any(|e| e.id == was.id && e.data.date == was.date)
+            });
+        if !unchanged {
+            return Err(Error::msg(
+                "These entries changed while this was open. Close it and press Arrange again.",
+            ));
+        }
+    }
+    let mut changes = Vec::new();
+    for to in moves {
+        let Some(entry) = data.expenses.iter_mut().find(|e| e.id == to.id) else {
+            continue;
+        };
+        let Some(held) = store.get(EXPENSE, &to.id) else {
+            continue;
+        };
+        if entry.data.date == to.date {
+            continue;
+        }
+        // Only the date; the rest of the entry stays exactly as held.
+        let mut moved = held.body.clone();
+        moved["date"] = json!(to.date);
+        validate(EXPENSE, &to.id, &moved)?;
+        entry.data.date = to.date.clone();
+        changes.push(Change {
+            kind: EXPENSE.into(),
+            id: to.id.clone(),
+            deleted: false,
+            body: moved,
+        });
+    }
     let order = if ids.is_empty() {
         Vec::new()
     } else {
-        // Only this tour's entries; one removed meanwhile is simply left out.
-        let data = views::data(store, NaiveDate::default());
-        arrange::to_store(
-            data.expenses.iter().filter(|e| e.data.tour_id == tour_id),
-            ids,
-        )
+        arrange::to_store(data.expenses.iter(), ids)
     };
     // Saving what is already there would still overwrite an edit not yet synced.
     let held = body.get("order").cloned().unwrap_or_else(|| json!([]));
-    if held == json!(order) {
-        return Ok(json!({ "id": tour_id }));
+    if held != json!(order) {
+        body["order"] = json!(order);
+        validate(TOUR, tour_id, &body)?;
+        changes.push(Change {
+            kind: TOUR.into(),
+            id: tour_id.to_owned(),
+            deleted: false,
+            body,
+        });
     }
-    body["order"] = json!(order);
-    validate(TOUR, tour_id, &body)?;
-    store.commit(vec![Change {
-        kind: TOUR.into(),
-        id: tour_id.to_owned(),
-        deleted: false,
-        body,
-    }])?;
+    // All of it or none, so a date never changes without its place.
+    if !changes.is_empty() {
+        store.commit(changes)?;
+    }
     Ok(json!({ "id": tour_id }))
 }
 
@@ -735,7 +799,12 @@ pub fn handle(store: &mut Store, request: Request) -> Result<Value> {
             today: t,
         } => parse_entry(store, &text, &tour_id, today(&t)?),
         Request::SaveMany { items } => save_many(store, items),
-        Request::ArrangeExpenses { tour_id, ids } => arrange_expenses(store, &tour_id, &ids),
+        Request::ArrangeExpenses {
+            tour_id,
+            ids,
+            moves,
+            seen,
+        } => arrange_expenses(store, &tour_id, &ids, &moves, seen.as_deref()),
         Request::ClaimReport {
             tour_id,
             today: t,
@@ -1302,14 +1371,20 @@ mod tests {
             .unwrap();
         };
         assert_eq!(listed(s), "A B C Tea Dinner");
+        let day = |date: &str, ids: &[&String]| {
+            let mut run = vec![date.to_owned()];
+            run.extend(ids.iter().map(|id| (*id).clone()));
+            run
+        };
 
-        // The train first; food is left as it was, so it is not recorded.
-        arrange(s, &[&b, &a, &c, &tea, &dinner]);
+        // The train before the cab: only the day that changed is recorded.
+        arrange(s, &[&b, &a, &tea, &c, &dinner]);
         assert_eq!(listed(s), "B A C Tea Dinner");
-        assert_eq!(stored(s), json!([b, a, c]));
+        assert_eq!(stored(s), json!(day("2026-11-14", &[&b, &a, &tea])));
 
-        // One added later goes by its date, and editing the tour keeps the order.
-        add(s, "2026-11-14", "local", "D");
+        // One added later joins the end of its day, and editing the tour keeps
+        // the order.
+        let d = add(s, "2026-11-14", "local", "D");
         call(
             s,
             json!({"op": "save", "kind": "tour", "id": tour, "body": tour_body}),
@@ -1317,20 +1392,159 @@ mod tests {
         .unwrap();
         assert_eq!(listed(s), "B A D C Tea Dinner");
 
-        // Another tour's entry, or one since deleted, is not taken in.
-        arrange(s, &[&c, &"nothing".to_owned(), &b, &a]);
+        // The date always wins: no order puts a later day first.
+        arrange(s, &[&c, &b, &a, &d, &"nothing".to_owned()]);
+        assert_eq!(listed(s), "B A D C Tea Dinner");
         assert!(!stored(s).to_string().contains("nothing"));
-        assert!(listed(s).starts_with("C B A"));
 
-        // Nothing changed: the tour is not written again.
+        // An entry given another date does not carry its place there.
+        let mut body = s.get(EXPENSE, &b).unwrap().body.clone();
+        body["date"] = json!("2026-11-15");
+        call(
+            s,
+            json!({"op": "save", "kind": "expense", "id": b, "body": body}),
+        )
+        .unwrap();
+        assert_eq!(listed(s), "A D B C Tea Dinner");
+
+        // Dragged under another day: the date and the place are saved together,
+        // and nothing else about the entry changes.
+        call(
+            s,
+            json!({"op": "arrange_expenses", "tour_id": tour, "ids": [c, a, b, tea, d, dinner],
+                   "moves": [{"id": a, "date": "2026-11-15"}, {"id": "nothing", "date": "2026-11-15"}]}),
+        )
+        .unwrap();
+        assert_eq!(listed(s), "D C A B Tea Dinner");
+        let moved = &s.get(EXPENSE, &a).unwrap().body;
+        assert_eq!(moved["date"], "2026-11-15");
+        assert_eq!(moved["description"], "A");
+
+        // A date that is not one changes nothing at all.
         let revision = s.revision();
+        assert!(
+            call(
+                s,
+                json!({"op": "arrange_expenses", "tour_id": tour, "ids": [],
+                       "moves": [{"id": c, "date": "2026-11-14"}, {"id": d, "date": "soon"}]}),
+            )
+            .is_err()
+        );
+        assert_eq!(s.revision(), revision);
+
+        // Nothing changed: nothing is written again.
         let kept: Vec<String> = serde_json::from_value(stored(s)).unwrap();
         arrange(s, &kept.iter().collect::<Vec<_>>());
         assert_eq!(s.revision(), revision);
 
+        // Back to the order entered, with the dates left as they are now.
         arrange(s, &[]);
         assert_eq!(stored(s), json!([]));
-        assert_eq!(listed(s), "A B D C Tea Dinner");
+        assert_eq!(listed(s), "D A B C Tea Dinner");
+    }
+
+    #[test]
+    fn a_meal_entered_late_goes_where_it_is_dragged() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = &mut Store::open(dir.path(), "a").unwrap();
+        let tour = save_one(
+            s,
+            TOUR,
+            json!({"name": "Fair", "start_date": "2026-11-14", "end_date": "2026-11-16"}),
+        );
+        let ids: Vec<String> = ["Breakfast", "Dinner", "Lunch"]
+            .iter()
+            .map(|meal| {
+                save_one(
+                    s,
+                    EXPENSE,
+                    json!({"tour_id": tour, "date": "2026-11-14", "category": "food",
+                           "amount": 100, "paid_by": "me", "claim": "reimbursable",
+                           "description": meal}),
+                )
+            })
+            .collect();
+        call(
+            s,
+            json!({"op": "arrange_expenses", "tour_id": tour, "ids": [ids[0], ids[2], ids[1]]}),
+        )
+        .unwrap();
+        let listed = |s: &mut Store| {
+            let report = call(
+                s,
+                json!({"op": "claim_report", "tour_id": tour, "today": "2026-11-27", "detail": true}),
+            )
+            .unwrap();
+            report["groups"][0]["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l["particulars"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(listed(s), "Breakfast Lunch Dinner");
+        let snapshot = call(s, json!({"op": "snapshot", "today": "2026-11-27"})).unwrap();
+        assert_eq!(
+            snapshot["tours"][0]["timeline"],
+            json!([ids[0], ids[2], ids[1]])
+        );
+
+        // A sheet that no longer shows what is held saves nothing.
+        let revision = s.revision();
+        let seen = |list: &[(&String, &str)]| {
+            list.iter()
+                .map(|(id, date)| json!({"id": id, "date": date}))
+                .collect::<Vec<_>>()
+        };
+        let day = "2026-11-14";
+        let stale = seen(&[(&ids[0], day), (&ids[1], day), (&ids[2], day)]);
+        let refused = call(
+            s,
+            json!({"op": "arrange_expenses", "tour_id": tour, "ids": ids, "seen": stale}),
+        );
+        assert!(refused.unwrap_err().to_string().contains("changed"));
+        assert_eq!(s.revision(), revision);
+        let current = seen(&[(&ids[0], day), (&ids[2], day), (&ids[1], day)]);
+        call(
+            s,
+            json!({"op": "arrange_expenses", "tour_id": tour, "ids": ids, "seen": current,
+                   "moves": []}),
+        )
+        .unwrap();
+        assert_eq!(listed(s), "Breakfast Dinner Lunch");
+
+        // An order saved by version 0.1.5, which noted no days, is still read.
+        let mut body = s.get(TOUR, &tour).unwrap().body.clone();
+        body["order"] = json!([ids[1], ids[0], ids[2]]);
+        s.commit(vec![Change {
+            kind: TOUR.into(),
+            id: tour.clone(),
+            deleted: false,
+            body,
+        }])
+        .unwrap();
+        assert_eq!(listed(s), "Dinner Breakfast Lunch");
+
+        // It ordered within a heading only, so a cab entered between the meals
+        // keeps its place in the day.
+        let cab = save_one(
+            s,
+            EXPENSE,
+            json!({"tour_id": tour, "date": "2026-11-14", "category": "local", "amount": 100,
+                   "paid_by": "me", "claim": "reimbursable", "description": "Cab"}),
+        );
+        let tea = save_one(
+            s,
+            EXPENSE,
+            json!({"tour_id": tour, "date": "2026-11-14", "category": "food", "amount": 100,
+                   "paid_by": "me", "claim": "reimbursable", "description": "Tea"}),
+        );
+        let snapshot = call(s, json!({"op": "snapshot", "today": "2026-11-27"})).unwrap();
+        assert_eq!(
+            snapshot["tours"][0]["timeline"],
+            json!([ids[1], ids[0], ids[2], cab, tea])
+        );
     }
 
     #[test]

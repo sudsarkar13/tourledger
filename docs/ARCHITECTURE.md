@@ -144,13 +144,18 @@ never in the claim. Colleague-paid items are in neither claim nor my spending.
 
 ## Arranged entries
 
-A tour records the order chosen for its report as a list of expense ids (`order`).
-It is on the tour, not on the entries, so that arranging rewrites one record and
-cannot overwrite an entry edited on another device. Only headings arranged by hand
-are listed; the rest follow the dates (`core::arrange`).
+Entries are listed by date, and within a day as they were entered unless arranged
+by hand (`core::arrange`). A tour records that order as a list of expense ids
+(`order`), each day's run led by its date, so an entry given another date does not
+carry its old place along. Only days arranged by hand are listed. It is on the
+tour, not on the entries, so that arranging rewrites one record and cannot
+overwrite an entry edited on another device.
+
+Dragging an entry under another day changes its date. That does rewrite the entry,
+in the same commit as the order.
 
 A version before 0.1.5 keeps the field when it only passes the record on, and drops
-it if the tour is edited there.
+it if the tour is edited there. Version 0.1.5 ignores the dates in the list.
 
 ## Links out of the app
 

@@ -1,12 +1,14 @@
-//! The order a tour's entries are listed in on a report: under each heading by
-//! date, unless arranged by hand.
+//! The order a tour's entries are listed in: by date, and within a day as they
+//! were entered unless arranged by hand.
 //!
 //! The chosen order is kept on the tour, not on the entries, so that arranging
 //! rewrites one record and never overwrites an entry edited on another device.
+//! It is a list of expense ids, each day's run led by its date, so that an entry
+//! since given another date does not carry its old place along.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
-use serde::Serialize;
+use chrono::NaiveDate;
 
 use crate::views::ExpenseView;
 
@@ -33,74 +35,98 @@ pub fn heading_of(category: &str) -> usize {
         .unwrap_or(HEADINGS.len() - 1)
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct Section {
-    pub name: &'static str,
-    pub ids: Vec<String>,
-}
-
-fn by_date(entries: &mut [&ExpenseView]) {
-    entries.sort_by(|a, b| (&a.data.date, &a.id).cmp(&(&b.data.date, &b.id)));
-}
-
-/// Entries named in `order` keep that sequence. One added since is placed after
-/// the last entry that is not dated later than it.
-fn in_order<'a>(mut entries: Vec<&'a ExpenseView>, order: &[String]) -> Vec<&'a ExpenseView> {
-    by_date(&mut entries);
-    let rank: HashMap<&str, usize> = order
-        .iter()
-        .enumerate()
-        .map(|(i, id)| (id.as_str(), i))
-        .collect();
-    let (mut placed, rest): (Vec<_>, Vec<_>) = entries
-        .into_iter()
-        .partition(|e| rank.contains_key(e.id.as_str()));
-    placed.sort_by_key(|e| rank[e.id.as_str()]);
-    for entry in rest {
-        let at = placed
-            .iter()
-            .rposition(|p| p.data.date <= entry.data.date)
-            .map_or(0, |i| i + 1);
-        placed.insert(at, entry);
+/// Where `order` puts each entry: the day it was arranged under (version 0.1.5
+/// noted none) and its place.
+fn places(order: &[String]) -> HashMap<&str, (Option<&str>, usize)> {
+    let mut day = None;
+    let mut found = HashMap::new();
+    for (at, item) in order.iter().enumerate() {
+        if NaiveDate::parse_from_str(item, "%Y-%m-%d").is_ok() {
+            day = Some(item.as_str());
+        } else {
+            found.insert(item.as_str(), (day, at));
+        }
     }
-    placed
+    found
+}
+
+/// By date, then by place in `order`, then as entered.
+fn sorted<'a>(
+    entries: impl Iterator<Item = &'a ExpenseView>,
+    order: &[String],
+) -> Vec<&'a ExpenseView> {
+    let places = places(order);
+    let place = |e: &ExpenseView| match places.get(e.id.as_str()) {
+        Some((day, at)) if day.is_none_or(|d| d == e.data.date) => *at,
+        _ => usize::MAX,
+    };
+    let mut list: Vec<_> = entries.collect();
+    list.sort_by(|a, b| (&a.data.date, place(a), &a.id).cmp(&(&b.data.date, place(b), &b.id)));
+    list
+}
+
+/// One tour's entries, oldest day first. Within a day those named in `order`
+/// keep that sequence and any added since follow.
+pub fn timeline<'a>(
+    entries: impl Iterator<Item = &'a ExpenseView> + Clone,
+    order: &[String],
+) -> Vec<&'a ExpenseView> {
+    let list = sorted(entries.clone(), order);
+    // Version 0.1.5 noted no days, and ordered entries only within a heading.
+    if order
+        .first()
+        .is_none_or(|x| NaiveDate::parse_from_str(x, "%Y-%m-%d").is_ok())
+    {
+        return list;
+    }
+    // So each heading keeps the places in the day that its entries were entered
+    // in, and only changes which of them comes first.
+    let key = |e: &'a ExpenseView| (e.data.date.as_str(), heading_of(&e.data.category));
+    let mut queues: HashMap<_, VecDeque<_>> = HashMap::new();
+    for e in list {
+        queues
+            .entry(key(e))
+            .or_insert_with(VecDeque::new)
+            .push_back(e);
+    }
+    sorted(entries, &[])
+        .into_iter()
+        .filter_map(|slot| queues.get_mut(&key(slot))?.pop_front())
+        .collect()
 }
 
 /// One tour's entries under the headings that have any, in the order to list them.
 pub fn sections<'a>(
-    entries: impl Iterator<Item = &'a ExpenseView>,
+    entries: impl Iterator<Item = &'a ExpenseView> + Clone,
     order: &[String],
 ) -> Vec<(&'static str, Vec<&'a ExpenseView>)> {
     let mut found: [Vec<&ExpenseView>; HEADINGS.len()] = Default::default();
-    for e in entries {
+    for e in timeline(entries, order) {
         found[heading_of(&e.data.category)].push(e);
     }
     HEADINGS
         .iter()
         .zip(found)
         .filter(|(_, list)| !list.is_empty())
-        .map(|((name, _), list)| (*name, in_order(list, order)))
+        .map(|((name, _), list)| (*name, list))
         .collect()
 }
 
-/// What to store for entries arranged as `wanted`. A heading left in date order
-/// is not recorded, so it goes on following the dates.
+/// What to store for entries arranged as `wanted`. A day left as it was entered
+/// is not recorded.
 pub fn to_store<'a>(
     entries: impl Iterator<Item = &'a ExpenseView> + Clone,
     wanted: &[String],
 ) -> Vec<String> {
-    let plain = sections(entries.clone(), &[]);
-    sections(entries, wanted)
-        .into_iter()
-        .zip(plain)
-        .filter(|((_, arranged), (_, dated))| {
-            arranged
-                .iter()
-                .map(|e| &e.id)
-                .ne(dated.iter().map(|e| &e.id))
+    let same_day = |a: &&ExpenseView, b: &&ExpenseView| a.data.date == b.data.date;
+    let entered = sorted(entries.clone(), &[]);
+    let arranged = sorted(entries, wanted);
+    entered
+        .chunk_by(same_day)
+        .zip(arranged.chunk_by(same_day))
+        .filter(|(was, now)| !was.iter().map(|e| &e.id).eq(now.iter().map(|e| &e.id)))
+        .flat_map(|(_, day)| {
+            std::iter::once(day[0].data.date.clone()).chain(day.iter().map(|e| e.id.clone()))
         })
-        .flat_map(|((_, arranged), _)| arranged)
-        .map(|e| e.id.clone())
-        .take(MAX_ARRANGED)
         .collect()
 }

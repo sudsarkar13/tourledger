@@ -79,10 +79,21 @@ case "${1:-desktop}" in
     done
     # An update drops scheduled reminders, as a restart does. Set them again
     # without waiting for the app to be opened.
-    if ! grep -q 'android.intent.action.MY_PACKAGE_REPLACED' "$manifest"; then
-      sed -i.bak 's|</application>|<receiver android:name="app.tauri.notification.LocalNotificationRestoreReceiver" android:exported="false"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>\
+    #
+    # The plugin also lets this receiver run before the phone is unlocked. The
+    # app would then be started without the Android part that launches its Rust
+    # side, and would open as a blank screen until force-stopped. So: only after
+    # unlocking (BOOT_COMPLETED), which still restores the reminders.
+    if ! grep -q 'tools:replace="android:directBootAware"' "$manifest"; then
+      if ! grep -q 'xmlns:tools=' "$manifest"; then
+        sed -i.bak 's|<manifest |<manifest xmlns:tools="http://schemas.android.com/tools" |' "$manifest" && rm "$manifest.bak"
+      fi
+      # Replaces the line an earlier build added.
+      sed -i.bak '/LocalNotificationRestoreReceiver/d' "$manifest" && rm "$manifest.bak"
+      sed -i.bak 's|</application>|<receiver android:name="app.tauri.notification.LocalNotificationRestoreReceiver" android:exported="false" android:directBootAware="false" tools:replace="android:directBootAware"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>\
     </application>|' "$manifest" && rm "$manifest.bak"
-      grep -q 'android.intent.action.MY_PACKAGE_REPLACED' "$manifest" || { echo "Could not add the reminder receiver." >&2; exit 1; }
+      grep -q 'tools:replace="android:directBootAware"' "$manifest" || { echo "Could not set up the reminder receiver." >&2; exit 1; }
+      grep -q 'xmlns:tools=' "$manifest" || { echo "Could not add the manifest tools namespace." >&2; exit 1; }
     fi
     # Keeps the page clear of the system bars and the keyboard, and asks for
     # local network access when the page needs it.
@@ -106,6 +117,21 @@ case "${1:-desktop}" in
       # under pipefail that reads as "not found".
       if [ "$(unzip -p "$apk" 'lib/*' 'classes*.dex' | grep -caF "$HOME")" != 0 ]; then
         echo "The APK still contains $HOME. Do not publish it." >&2
+        exit 1
+      fi
+      aapt2="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2"
+      # Passes only if the reminder receiver is seen to be "false" and nothing but
+      # a service says "true", so output that cannot be read fails too.
+      safe=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk" | awk '
+        /E: / { tag = $2; reminder = 0 }
+        /:name\(0x01010003\)=.*LocalNotificationRestoreReceiver/ { if (tag == "receiver") reminder = 1 }
+        /:directBootAware\(/ {
+          if (reminder && /=false/) ok = 1
+          if (!/=false/ && tag != "service") bad = 1
+        }
+        END { print (ok && !bad) ? "yes" : "no" }')
+      if [ "$safe" != yes ]; then
+        echo "The APK may start before the phone is unlocked, which leaves a blank screen. Do not publish it." >&2
         exit 1
       fi
     fi

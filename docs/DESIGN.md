@@ -74,8 +74,11 @@ whether it works.
 - A journey can include its return in the same step: either one fare for both ways
   (one entry, listed A → B → A; offered first, as it never adds money by itself), or a
   second entry with From and To swapped, its own fare and date.
-- Entries are put in order in a Sheet that shows them as the report does, under its
-  headings. A drag handle moves a row, by touch, mouse or keyboard.
+- Entries are put in order in a Sheet that shows them day by day. A drag handle moves
+  a row, by touch, mouse or keyboard. Under another day it changes the entry's date,
+  which is shown on the row and confirmed before saving.
+- Phones do not pinch-zoom the app. Where small print must be read (the PDF preview,
+  a bill picture) a "Larger" button does it.
 - A new expense's category follows its note until picked by hand. A saved
   category is only changed when the person presses a button to do it.
 - Forms validate on submit; the message shows under the field, in words that say

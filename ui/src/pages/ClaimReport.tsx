@@ -107,6 +107,13 @@ export function ClaimReport({ id }: { id: string }) {
           { value: "entries", label: "Every entry" },
         ]}
       />
+      {/* Without this, an arranged order looks lost: totals have nothing to move. */}
+      {!detail && tour && tour.order.length > 0 && (
+        <div className="actions">
+          <span className="muted">Your arranged order applies to the entry tables, which "Category totals" leaves out.</span>
+          <Button onClick={() => update({ reportDetail: true })}>Show every entry</Button>
+        </div>
+      )}
       <Toggle
         label="Add proof of payment"
         hint="How each payment was made, and a declaration in your name for those with no picture"

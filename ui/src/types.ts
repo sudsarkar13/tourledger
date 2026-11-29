@@ -110,13 +110,13 @@ export interface Tour {
   submitted_on: string;
   notes: string;
   local_only: boolean;
-  /** Expense ids in the order chosen for the report; empty means by date. */
+  /** The order chosen within days; empty means as entered. */
   order: string[];
   summary: Summary;
   claim_state: ClaimState;
   proof: Proof;
-  /** Its entries under the report's headings, in the order listed there. */
-  sections: { name: string; ids: string[] }[];
+  /** Its entries' ids, oldest day first and each day in the order to show. */
+  timeline: string[];
 }
 
 export interface Expense {

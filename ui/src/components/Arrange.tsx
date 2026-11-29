@@ -1,5 +1,6 @@
-// Dragging a tour's entries into the order its report lists them. The headings
-// and the starting order come from crates/core/src/arrange.rs.
+// Dragging a tour's entries into the order they happened, and to another day if
+// that is where they belong. The starting order comes from
+// crates/core/src/arrange.rs.
 import {
   closestCenter,
   DndContext,
@@ -10,23 +11,35 @@ import {
   type DragEndEvent,
   type UniqueIdentifier,
 } from "@dnd-kit/core";
-import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDownUp, GripVertical } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
-import { day } from "../format";
-import { personName } from "../labels";
+import { dayAt, dayOf, isDay, moveRow, planOf, rowsOf } from "../arrangePlan";
+import { day, fullDay } from "../format";
+import { categoryName, personName } from "../labels";
 import { expenseTitle } from "../pages/ExpenseRow";
 import { useApp } from "../state";
 import type { Expense, Tour } from "../types";
 import { Button, Money, Sheet } from "./ui";
 
-function Row({ expense, payer, left }: { expense: Expense; payer: string; left: boolean }) {
+/** A day's heading: entries move past it, it does not move by hand. */
+function Day({ id }: { id: string }) {
+  const { setNodeRef, transform, transition } = useSortable({ id, disabled: { draggable: true } });
+  return (
+    <li ref={setNodeRef} className="sortable-day" style={{ transform: CSS.Translate.toString(transform), transition }}>
+      <h3>{fullDay(dayOf(id))}</h3>
+    </li>
+  );
+}
+
+function Row({ expense, payer, from, left }: { expense: Expense; payer: string; from: string; left: boolean }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: expense.id,
   });
   const title = expenseTitle(expense);
+  const category = categoryName(expense.category);
   return (
     <li
       ref={setNodeRef}
@@ -40,7 +53,8 @@ function Row({ expense, payer, left }: { expense: Expense; payer: string; left: 
       <span className="row-text">
         <span className="row-title">{title}</span>
         <span className="muted row-detail">
-          {day(expense.date)} · Paid by {payer}
+          {title !== category && `${category} · `}Paid by {payer}
+          {from && ` · was ${day(from)}`}
           {left && " · not on the claim"}
         </span>
       </span>
@@ -54,78 +68,47 @@ function Row({ expense, payer, left }: { expense: Expense; payer: string; left: 
 /** A company claim lists what I ask back and what the company paid, no more. */
 const leftOut = (e: Expense) => e.paid_by !== "company" && !(e.paid_by === "me" && e.claim === "reimbursable" && !e.rejected);
 
-function Section({
-  name,
-  claim,
-  entries,
-  onMove,
-}: {
-  name: string;
-  claim: boolean;
-  entries: Expense[];
-  onMove: (from: number, to: number) => void;
-}) {
-  const { data } = useApp();
+function ArrangeSheet({ tour, onClose }: { tour: Tour; onClose: () => void }) {
+  const { data, reload, notify, confirm } = useApp();
+  const [error, setError] = useState("");
+  const byId = new Map(data.expenses.map((e) => [e.id, e]));
+  const [opened] = useState(() => tour.timeline.flatMap((id) => byId.get(id) ?? []));
+  const [rows, setRows] = useState(() => rowsOf(opened));
+  const [busy, setBusy] = useState(false);
+  // The day each entry was on when the sheet opened.
+  const was = new Map(opened.map((e) => [e.id, e.date]));
+  // One removed on another device meanwhile is simply not shown.
+  const shown = rows.filter((r) => isDay(r) || byId.has(r));
+  const moved = new Set(planOf(shown, was).moves.map((m) => m.id));
   const sensors = useSensors(
     // A few pixels first, so a tap on the handle moves nothing.
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const ids = entries.map((e) => e.id);
-  // Read aloud by title and place, not by the entry's internal id.
+
+  // Read aloud by title and day, not by the entry's internal id.
   const named = (id: UniqueIdentifier) => {
-    const entry = entries.find((e) => e.id === id);
+    const entry = byId.get(String(id));
     return entry ? expenseTitle(entry) : "the entry";
   };
-  const place = (id: UniqueIdentifier) => `${ids.indexOf(String(id)) + 1} of ${ids.length}`;
-  const end = ({ active, over }: DragEndEvent) => {
-    if (over && active.id !== over.id) onMove(ids.indexOf(String(active.id)), ids.indexOf(String(over.id)));
+  const reordered = (active: UniqueIdentifier, over: UniqueIdentifier) =>
+    moveRow(shown, shown.indexOf(String(active)), shown.indexOf(String(over)));
+  const where = (active: UniqueIdentifier, over: UniqueIdentifier) => {
+    const next = reordered(active, over);
+    const at = next.indexOf(String(active));
+    const date = dayAt(next, at);
+    return `${fullDay(date)}, number ${at - next.indexOf(`day:${date}`)}`;
   };
-  return (
-    <section aria-label={name}>
-      <h3>{name}</h3>
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragEnd={end}
-        accessibility={{
-          screenReaderInstructions: { draggable: "Press space to pick up, the arrow keys to move, and space to drop." },
-          announcements: {
-            onDragStart: ({ active }) => `Picked up ${named(active.id)}, ${place(active.id)}.`,
-            onDragOver: ({ active, over }) => (over ? `${named(active.id)} is at ${place(over.id)}.` : undefined),
-            onDragEnd: ({ active, over }) => (over ? `${named(active.id)} dropped at ${place(over.id)}.` : undefined),
-            onDragCancel: ({ active }) => `${named(active.id)} put back.`,
-          },
-        }}
-      >
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-          <ol className="sortable">
-            {entries.map((e) => (
-              <Row
-                key={e.id}
-                expense={e}
-                payer={e.paid_by === "me" ? "me" : personName(data, e.paid_by)}
-                left={claim && leftOut(e)}
-              />
-            ))}
-          </ol>
-        </SortableContext>
-      </DndContext>
-    </section>
-  );
-}
+  const end = ({ active, over }: DragEndEvent) => {
+    if (over && active.id !== over.id) setRows(reordered(active.id, over.id));
+  };
 
-function ArrangeSheet({ tour, onClose }: { tour: Tour; onClose: () => void }) {
-  const { data, reload, notify, confirm } = useApp();
-  const [error, setError] = useState("");
-  const [sections, setSections] = useState(tour.sections);
-  const [busy, setBusy] = useState(false);
-  const byId = new Map(data.expenses.map((e) => [e.id, e]));
-
-  const store = async (ids: string[], done: string) => {
+  const store = async (ids: string[], moves: { id: string; date: string }[], done: string) => {
     setBusy(true);
     try {
-      await api({ op: "arrange_expenses", tour_id: tour.id, ids });
+      // Rust saves nothing if this is no longer how the tour stands.
+      const seen = opened.map((e) => ({ id: e.id, date: e.date }));
+      await api({ op: "arrange_expenses", tour_id: tour.id, ids, moves, seen });
       await reload();
       notify(done);
       onClose();
@@ -135,35 +118,67 @@ function ArrangeSheet({ tour, onClose }: { tour: Tour; onClose: () => void }) {
     }
   };
 
+  const save = async () => {
+    const { ids, moves } = planOf(shown, was);
+    // A new date changes the claim itself, so it is never saved unasked.
+    if (moves.length) {
+      const sure = await confirm(
+        moves.length === 1 ? "Change the date of 1 entry?" : `Change the date of ${moves.length} entries?`,
+        moves.map((m) => `${named(m.id)}, from ${day(was.get(m.id) ?? "")} to ${day(m.date)}`).join("; "),
+        "Change and save",
+      );
+      if (!sure) return;
+    }
+    await store(ids, moves, moves.length ? "Order and dates saved" : "Order saved");
+  };
+
   const reset = async () => {
-    const sure = await confirm("Go back to date order?", "The order you chose for this tour is forgotten.", "Use date order");
-    if (sure) await store([], "Back in date order");
+    const sure = await confirm(
+      "Forget your order?",
+      "Entries on the same day go back to the order you added them. Dates stay as they are saved.",
+      "Forget it",
+    );
+    if (sure) await store([], [], "Order reset");
   };
 
   return (
     <Sheet title="Arrange entries" onClose={onClose}>
       <p className="muted">
-        Drag by the handle. This is the order under each heading of the report: listed one by one with "Every entry", and
-        followed by the bill picture numbers either way.
+        Drag by the handle to put each day in the order things happened. Dragging under another day changes the entry's date,
+        and you are asked first. The report lists each category by date, then in this order.
       </p>
-      {sections.map((s, at) => (
-        <Section
-          key={s.name}
-          name={s.name}
-          claim={tour.kind === "company"}
-          // One removed on another device meanwhile is simply not shown.
-          entries={s.ids.flatMap((id) => byId.get(id) ?? [])}
-          onMove={(from, to) =>
-            setSections((current) =>
-              current.map((c, i) => {
-                if (i !== at) return c;
-                const shown = c.ids.filter((id) => byId.has(id));
-                return { ...c, ids: arrayMove(shown, from, to) };
-              }),
-            )
-          }
-        />
-      ))}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={end}
+        accessibility={{
+          screenReaderInstructions: { draggable: "Press space to pick up, the arrow keys to move, and space to drop." },
+          announcements: {
+            onDragStart: ({ active }) => `Picked up ${named(active.id)}.`,
+            onDragOver: ({ active, over }) => (over ? `${named(active.id)} is at ${where(active.id, over.id)}.` : undefined),
+            onDragEnd: ({ active, over }) => (over ? `${named(active.id)} dropped at ${where(active.id, over.id)}.` : undefined),
+            onDragCancel: ({ active }) => `${named(active.id)} put back.`,
+          },
+        }}
+      >
+        <SortableContext items={shown} strategy={verticalListSortingStrategy}>
+          <ol className="sortable">
+            {shown.map((row) => {
+              if (isDay(row)) return <Day key={row} id={row} />;
+              const e = byId.get(row)!;
+              return (
+                <Row
+                  key={row}
+                  expense={e}
+                  payer={e.paid_by === "me" ? "me" : personName(data, e.paid_by)}
+                  from={moved.has(row) ? (was.get(row) ?? "") : ""}
+                  left={tour.kind === "company" && leftOut(e)}
+                />
+              );
+            })}
+          </ol>
+        </SortableContext>
+      </DndContext>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -172,10 +187,10 @@ function ArrangeSheet({ tour, onClose }: { tour: Tour; onClose: () => void }) {
       <div className="form-actions">
         {tour.order.length > 0 && (
           <Button variant="ghost" disabled={busy} onClick={reset}>
-            Back to date order
+            Reset order
           </Button>
         )}
-        <Button variant="primary" disabled={busy} onClick={() => store(sections.flatMap((s) => s.ids), "Order saved")}>
+        <Button variant="primary" disabled={busy} onClick={save}>
           Save order
         </Button>
       </div>
@@ -183,11 +198,11 @@ function ArrangeSheet({ tour, onClose }: { tour: Tour; onClose: () => void }) {
   );
 }
 
-/** Offered once a heading has two entries to put in order. */
+/** Offered once there are two entries to put in order. */
 export function Arrange({ tour }: { tour: Tour }) {
   const [open, setOpen] = useState(false);
   // Once open it stays, even if a sync leaves nothing to put in order.
-  if (!open && !tour.sections.some((s) => s.ids.length > 1)) return null;
+  if (!open && tour.timeline.length < 2) return null;
   return (
     <>
       <Button icon={ArrowDownUp} onClick={() => setOpen(true)}>

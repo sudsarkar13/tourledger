@@ -553,6 +553,12 @@ button.row:hover {
   border-bottom: 1px solid var(--line);
 }
 
+/* A day's heading among them: not a row to pick up. */
+.sortable li.sortable-day {
+  min-height: 0;
+  padding: var(--space-4) var(--space-1) var(--space-2);
+}
+
 .sortable li.dragging {
   position: relative;
   z-index: 1;
@@ -1714,9 +1720,26 @@ button.thumb {
   object-fit: cover;
 }
 
-.bill-full {
+/* A picture opened up. "Larger" scrolls sideways, as the report preview does. */
+.bill-view {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+}
+
+.bill-view img {
   max-width: 100%;
   align-self: center;
+}
+
+.bill-view.large {
+  overflow-x: auto;
+}
+
+.bill-view.large img {
+  width: 250%;
+  max-width: none;
+  align-self: flex-start;
 }
 
 .clip {

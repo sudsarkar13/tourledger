@@ -47,8 +47,9 @@ your own spending and what is still due stay up to date. Rules, not AI.
 
 ### 🧾 Hand in a clean claim
 One tap makes a claim report grouped into travel, food, stay, event and
-miscellaneous, with bill photos four to a page. Drag entries into the order you want,
-preview it, then save a PDF or a spreadsheet. Personal items never appear on it.
+miscellaneous, with bill photos four to a page. Drag a day's entries into the order
+they happened, preview it, then save a PDF or a spreadsheet. Personal items never
+appear on it.
 
 </td>
 </tr>

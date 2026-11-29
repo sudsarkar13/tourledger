@@ -1,5 +1,5 @@
 // Pictures of bills on one expense: choose or photograph, view, remove.
-import { Camera, ImagePlus, Trash2 } from "lucide-react";
+import { Camera, ImagePlus, Trash2, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { api, isMobile } from "../api";
 import { jpegUrl, toJpeg, type Picture } from "../pictures";
@@ -28,6 +28,7 @@ function Stored({ bill, number }: { bill: Attachment; number: number }) {
   const { save, remove, fail } = useApp();
   const url = useStoredPicture(bill);
   const [open, setOpen] = useState(false);
+  const [large, setLarge] = useState(false);
   const { id, present: _present, ...body } = bill;
   return (
     <li className="bill">
@@ -41,7 +42,21 @@ function Stored({ bill, number }: { bill: Attachment; number: number }) {
       />
       {open && (
         <Sheet title={`Picture ${number}`} onClose={() => setOpen(false)}>
-          {url ? <img className="bill-full" src={url} alt={`Bill picture ${number}`} /> : <p>Not on this device yet.</p>}
+          {url ? (
+            <>
+              {/* Phones cannot pinch the app, so reading small print is a button. */}
+              <div className="actions">
+                <Button icon={large ? ZoomOut : ZoomIn} onClick={() => setLarge(!large)}>
+                  {large ? "Fit to screen" : "Larger"}
+                </Button>
+              </div>
+              <div className={large ? "bill-view large" : "bill-view"}>
+                <img src={url} alt={`Bill picture ${number}`} />
+              </div>
+            </>
+          ) : (
+            <p>Not on this device yet.</p>
+          )}
           <Toggle
             label="Give it a whole page in the report"
             hint="Otherwise four small bills share a page"

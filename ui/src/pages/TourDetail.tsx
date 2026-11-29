@@ -43,7 +43,9 @@ export function TourDetail({ id }: { id: string }) {
 
   const s = tour.summary;
   const company = tour.kind === "company";
-  const expenses = data.expenses.filter((e) => e.tour_id === id);
+  // Newest day on top; within a day, the order things happened.
+  const byId = new Map(data.expenses.map((e) => [e.id, e]));
+  const expenses = tour.timeline.flatMap((x) => byId.get(x) ?? []).sort((a, b) => b.date.localeCompare(a.date));
   const transfers = data.transfers.filter((t) => t.tour_id === id);
   const companyName = data.companies.find((c) => c.id === tour.company_id)?.name;
   const next = NEXT[tour.status];
@@ -52,7 +54,7 @@ export function TourDetail({ id }: { id: string }) {
 
   const advance = async (to: TourStatus) => {
     try {
-      const { id: _id, summary: _summary, claim_state: _state, proof: _proof, sections: _sections, ...body }: Tour = tour;
+      const { id: _id, summary: _summary, claim_state: _state, proof: _proof, timeline: _timeline, ...body }: Tour = tour;
       await save("tour", { ...body, status: to, submitted_on: to === "submitted" ? today() : body.submitted_on }, id);
       notify(`Marked ${TOUR_STATUS[to].toLowerCase()}`);
     } catch (error) {
