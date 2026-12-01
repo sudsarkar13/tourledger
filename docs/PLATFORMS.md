@@ -24,7 +24,8 @@ a pre-release) is what offers it to installed apps.
 1. Set the version in `Cargo.toml`, `src-tauri/tauri.conf.json` and `ui/package.json`,
    and write the notes. Commit, tag `v…` and push the tag.
 2. `scripts/build.sh android-release --target aarch64 armv7`, then
-   `scripts/sign-android.sh`.
+   `scripts/sign-android.sh`. Both stop if the APK lacks the app's library for a
+   phone processor.
 3. Attach the APK to the draft **before publishing**, or Android users are told there
    is nothing new.
 4. `gh release edit v… --draft=false --latest`

@@ -17,6 +17,17 @@ out="dist/TourLedger_${version}_android.apk"
 
 [ -f "$unsigned" ] || { echo "Build it first: scripts/build.sh android-release --target aarch64 armv7" >&2; exit 1; }
 
+# What gets signed gets published: it must have the app for both kinds of phone.
+# A test build for one of them lands in the same place.
+list=$(unzip -l "$unsigned")
+for abi in arm64-v8a armeabi-v7a; do
+  grep -qF "lib/$abi/libtourledger_lib.so" <<<"$list" || {
+    echo "Not signed: the APK has no app library for $abi." >&2
+    echo "Build it again: scripts/build.sh android-release --target aarch64 armv7" >&2
+    exit 1
+  }
+done
+
 if [ ! -f "$key" ]; then
   echo "No key yet. Creating $key"
   echo "Choose a password (6 characters or more) and keep it somewhere safe."

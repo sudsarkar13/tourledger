@@ -119,6 +119,26 @@ case "${1:-desktop}" in
         echo "The APK still contains $HOME. Do not publish it." >&2
         exit 1
       fi
+      # 0.1.6 shipped without the app's own library for 32-bit phones, while other
+      # libraries in that folder made it look complete. So look for ours by name,
+      # for every processor asked for.
+      wanted=
+      for arg in "${@:2}"; do
+        case "$arg" in
+          aarch64) wanted="$wanted arm64-v8a" ;;
+          armv7) wanted="$wanted armeabi-v7a" ;;
+          i686) wanted="$wanted x86" ;;
+          x86_64) wanted="$wanted x86_64" ;;
+        esac
+      done
+      list=$(unzip -l "$apk")
+      # Without --target, all four are built.
+      for abi in ${wanted:-arm64-v8a armeabi-v7a x86 x86_64}; do
+        if ! grep -qF "lib/$abi/libtourledger_lib.so" <<<"$list"; then
+          echo "The APK has no app library for $abi, so it would not open there. Do not publish it." >&2
+          exit 1
+        fi
+      done
       aapt2="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/aapt2"
       # Passes only if the reminder receiver is seen to be "false" and nothing but
       # a service says "true", so output that cannot be read fails too.
