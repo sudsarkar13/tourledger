@@ -1489,6 +1489,18 @@ mod tests {
             snapshot["tours"][0]["timeline"],
             json!([ids[0], ids[2], ids[1]])
         );
+        // On screen the latest is on top, the other way up from the report.
+        let on_screen = |s: &mut Store| {
+            let snapshot = call(s, json!({"op": "snapshot", "today": "2026-11-27"})).unwrap();
+            snapshot["expenses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["description"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(on_screen(s), "Dinner Lunch Breakfast");
 
         // A sheet that no longer shows what is held saves nothing.
         let revision = s.revision();
@@ -1545,6 +1557,45 @@ mod tests {
             snapshot["tours"][0]["timeline"],
             json!([ids[1], ids[0], ids[2], cab, tea])
         );
+    }
+
+    #[test]
+    fn reordering_one_tours_day_leaves_other_tours_where_they_were() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = &mut Store::open(dir.path(), "a").unwrap();
+        let tour = |s: &mut Store, name: &str| {
+            save_one(
+                s,
+                TOUR,
+                json!({"name": name, "start_date": "2026-11-14", "end_date": "2026-11-16"}),
+            )
+        };
+        let (one, two) = (tour(s, "One"), tour(s, "Two"));
+        let add = |s: &mut Store, tour: &str, note: &str| {
+            save_one(
+                s,
+                EXPENSE,
+                json!({"tour_id": tour, "date": "2026-11-14", "category": "food", "amount": 100,
+                       "paid_by": "me", "description": note}),
+            )
+        };
+        let first = add(s, &one, "First");
+        add(s, &two, "Elsewhere");
+        let second = add(s, &one, "Second");
+        // The one typed first happened later.
+        call(
+            s,
+            json!({"op": "arrange_expenses", "tour_id": one, "ids": [second, first]}),
+        )
+        .unwrap();
+        let snapshot = call(s, json!({"op": "snapshot", "today": "2026-11-27"})).unwrap();
+        let shown: Vec<_> = snapshot["expenses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["description"].as_str().unwrap())
+            .collect();
+        assert_eq!(shown, ["First", "Elsewhere", "Second"]);
     }
 
     #[test]

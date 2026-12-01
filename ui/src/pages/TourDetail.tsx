@@ -43,9 +43,8 @@ export function TourDetail({ id }: { id: string }) {
 
   const s = tour.summary;
   const company = tour.kind === "company";
-  // Newest day on top; within a day, the order things happened.
-  const byId = new Map(data.expenses.map((e) => [e.id, e]));
-  const expenses = tour.timeline.flatMap((x) => byId.get(x) ?? []).sort((a, b) => b.date.localeCompare(a.date));
+  // Latest on top, as the data comes (see crates/core/src/views.rs).
+  const expenses = data.expenses.filter((e) => e.tour_id === id);
   const transfers = data.transfers.filter((t) => t.tour_id === id);
   const companyName = data.companies.find((c) => c.id === tour.company_id)?.name;
   const next = NEXT[tour.status];

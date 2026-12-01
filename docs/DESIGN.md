@@ -38,6 +38,8 @@ Sheet                  every create and edit form; bottom sheet on phones
 Every drop-down is `Select`: a button that opens a glass menu, floating beside it on a
 wide screen and rising from the bottom on a phone. Give an option an `icon` where one
 helps to tell choices apart. Never write a native `<select>`.
+  A typed box that offers what was typed before is `Combo`: From and To only, free to
+  type a new place, with nothing offered under the note.
 
 Button · Field · DateField · Select · Segmented · Tabs · Card · Sheet · Money · Stat ·
 EmptyState · ListRow · Toast · Confirm · MonthBars · CategoryBars · Meter
@@ -74,7 +76,9 @@ whether it works.
 - A journey can include its return in the same step: either one fare for both ways
   (one entry, listed A → B → A; offered first, as it never adds money by itself), or a
   second entry with From and To swapped, its own fare and date.
-- Entries are put in order in a Sheet that shows them day by day. A drag handle moves
+- Entry lists read like a stack: the newest date first and, within a day, the latest
+  on top. Reports read the other way, first to last.
+- Entries are put in order in a Sheet that shows them day by day, as the lists do. A drag handle moves
   a row, by touch, mouse or keyboard. Under another day it changes the entry's date,
   which is shown on the row and confirmed before saving.
 - Phones do not pinch-zoom the app. Where small print must be read (the PDF preview,

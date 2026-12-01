@@ -280,6 +280,132 @@ export function Input({
   );
 }
 
+/** Typed freely, with a drop-down of what matches. The keyboard stays up. */
+export function Combo({
+  label,
+  value,
+  onChange,
+  suggest,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** What to offer for the letters typed; "" asks for everything. */
+  suggest: (typed: string) => string[];
+  placeholder?: string;
+}) {
+  const [wanted, setWanted] = useState(false);
+  // Until something is typed everything is offered, so a filled box can be changed.
+  const [typing, setTyping] = useState(false);
+  const [active, setActive] = useState(-1);
+  const listId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const options = typing ? suggest(value) : suggest("").filter((o) => o !== value);
+  const open = wanted && options.length > 0;
+  // Android's back button closes the list before the form around it.
+  useOverlay(() => setWanted(false), open);
+  useEffect(() => {
+    if (!open) return;
+    const reveal = () => {
+      list.current?.scrollIntoView({ block: "nearest" });
+      // Last, so that on a short screen the box being typed in stays in sight.
+      input.current?.scrollIntoView({ block: "nearest" });
+    };
+    reveal();
+    // A phone's keyboard arrives after the focus and takes the lower half.
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [open]);
+  // What Enter would take must be visible.
+  useEffect(() => {
+    if (active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [active, listId]);
+  const show = (typed = false) => {
+    setWanted(true);
+    setTyping(typed);
+    setActive(-1);
+  };
+  const pick = (option: string) => {
+    onChange(option);
+    setWanted(false);
+  };
+  const keys = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) return show();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActive((at) => (Math.max(at, step > 0 ? -1 : 0) + step + options.length) % options.length);
+    } else if (open && e.key === "Enter" && options[active] !== undefined) {
+      // Takes the choice; it does not save the form.
+      e.preventDefault();
+      pick(options[active]);
+    } else if (open && e.key === "Escape") {
+      // Closes the list only, not the sheet around it.
+      e.preventDefault();
+      e.stopPropagation();
+      setWanted(false);
+    }
+  };
+  return (
+    <Field label={label}>
+      {(props) => (
+        <div className="combo">
+          <input
+            {...props}
+            ref={input}
+            value={value}
+            placeholder={placeholder}
+            autoComplete="off"
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+            onChange={(e) => {
+              onChange(e.target.value);
+              show(true);
+            }}
+            onFocus={() => show()}
+            onClick={() => show()}
+            onBlur={() => setWanted(false)}
+            onKeyDown={keys}
+          />
+          {open && (
+            <div
+              className="combo-list"
+              id={listId}
+              ref={list}
+              role="listbox"
+              aria-label={label}
+              // Not a stop for Tab, and pressing anywhere in it (the scrollbar
+              // too) must not take the focus, which would close it.
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              {options.map((option, i) => (
+                <button
+                  key={option}
+                  id={`${listId}-${i}`}
+                  type="button"
+                  role="option"
+                  className="menu-option"
+                  aria-selected={i === active}
+                  tabIndex={-1}
+                  onClick={() => pick(option)}
+                >
+                  <span>{option}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </Field>
+  );
+}
+
 export function TextArea({
   label,
   value,

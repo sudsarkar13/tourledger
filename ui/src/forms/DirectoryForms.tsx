@@ -1,5 +1,6 @@
 // Things entered once and reused: people, companies, quick entries.
-import { Input, Segmented, Select, Sheet, TextArea, Toggle } from "../components/ui";
+import { Combo, Input, Segmented, Select, Sheet, TextArea, Toggle } from "../components/ui";
+import { matching, places } from "../places";
 import { moneyInput } from "../format";
 import { categoryOptions } from "../labels";
 import { useApp } from "../state";
@@ -117,7 +118,8 @@ export function CompanyForm({ company, onClose }: { company?: Company; onClose: 
 }
 
 export function QuickForm({ quick, onClose }: { quick?: QuickEntry; onClose: () => void }) {
-  const { save, remove, notify } = useApp();
+  const { data, save, remove, notify } = useApp();
+  const journeys = [...data.expenses, ...data.quick];
   const form = useForm({
     label: quick?.label ?? "",
     category: quick?.category ?? "local",
@@ -153,8 +155,8 @@ export function QuickForm({ quick, onClose }: { quick?: QuickEntry; onClose: () 
         <div className="grid-2">
           <Select label="Category" value={v.category} onChange={(x) => form.set("category", x)} options={categoryOptions} />
           <Input label="Usual amount (₹)" value={v.amount} onChange={(x) => form.set("amount", x)} error={form.errors.amount} inputMode="decimal" />
-          <Input label="From" value={v.from} onChange={(x) => form.set("from", x)} />
-          <Input label="To" value={v.to} onChange={(x) => form.set("to", x)} />
+          <Combo label="From" value={v.from} onChange={(x) => form.set("from", x)} suggest={(typed) => matching(places(journeys, "", v.to), typed)} />
+          <Combo label="To" value={v.to} onChange={(x) => form.set("to", x)} suggest={(typed) => matching(places(journeys, "", v.from), typed)} />
           <Input label="By" value={v.mode} onChange={(x) => form.set("mode", x)} />
         </div>
         <Segmented

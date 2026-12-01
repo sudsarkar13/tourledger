@@ -1,5 +1,5 @@
-// Dragging a tour's entries into the order they happened, and to another day if
-// that is where they belong. The starting order comes from
+// Dragging a tour's entries into the order they happened, latest on top, and to
+// another day if that is where they belong. The starting order comes from
 // crates/core/src/arrange.rs.
 import {
   closestCenter,
@@ -73,7 +73,7 @@ function ArrangeSheet({ tour, onClose }: { tour: Tour; onClose: () => void }) {
   const [error, setError] = useState("");
   const byId = new Map(data.expenses.map((e) => [e.id, e]));
   const [opened] = useState(() => tour.timeline.flatMap((id) => byId.get(id) ?? []));
-  const [rows, setRows] = useState(() => rowsOf(opened));
+  const [rows, setRows] = useState(() => rowsOf([...opened].reverse()));
   const [busy, setBusy] = useState(false);
   // The day each entry was on when the sheet opened.
   const was = new Map(opened.map((e) => [e.id, e.date]));
@@ -144,8 +144,8 @@ function ArrangeSheet({ tour, onClose }: { tour: Tour; onClose: () => void }) {
   return (
     <Sheet title="Arrange entries" onClose={onClose}>
       <p className="muted">
-        Drag by the handle to put each day in the order things happened. Dragging under another day changes the entry's date,
-        and you are asked first. The report lists each category by date, then in this order.
+        Latest on top: drag by the handle so that what came later sits above. The report lists each category the other way,
+        from the first entry to the last. Dragging under another day changes the entry's date, and you are asked first.
       </p>
       <DndContext
         sensors={sensors}

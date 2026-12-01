@@ -1,11 +1,12 @@
-// The rows of the Arrange sheet: each day's heading, then its entries. An entry
-// dragged under another day's heading moves to that day.
+// The rows of the Arrange sheet, latest on top as the tour's list reads: each
+// day's heading, then its entries. An entry dragged under another day's heading
+// moves to that day.
 const HEAD = "day:";
 
 export const isDay = (row: string) => row.startsWith(HEAD);
 export const dayOf = (row: string) => row.slice(HEAD.length);
 
-/** `entries` oldest day first, as a tour's timeline gives them. */
+/** `entries` in the order to show: latest first. */
 export function rowsOf(entries: { id: string; date: string }[]): string[] {
   return entries.flatMap((e, i) => (e.date === entries[i - 1]?.date ? [e.id] : [HEAD + e.date, e.id]));
 }
@@ -26,7 +27,7 @@ export function dayAt(rows: string[], at: number): string {
   return "";
 }
 
-/** What to save: the entries in order, and those now under another day. */
+/** What to save: the entries oldest first, and those now under another day. */
 export function planOf(rows: string[], was: Map<string, string>) {
   const ids: string[] = [];
   const moves: { id: string; date: string }[] = [];
@@ -36,5 +37,6 @@ export function planOf(rows: string[], was: Map<string, string>) {
     const date = dayAt(rows, at);
     if (was.get(row) !== date) moves.push({ id: row, date });
   });
-  return { ids, moves };
+  // Saved in the order things happened, which is what a report reads.
+  return { ids: ids.reverse(), moves };
 }

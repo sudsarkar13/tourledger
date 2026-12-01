@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, today } from "../api";
 import { BillsField } from "../components/Bills";
 import type { Picture } from "../pictures";
-import { Chips, Input, Segmented, Select, Sheet, Toggle } from "../components/ui";
+import { Chips, Combo, Input, Segmented, Select, Sheet, Toggle } from "../components/ui";
+import { matching, places } from "../places";
 import { day, decimalInput, moneyInput, parseDecimal, routeOf } from "../format";
 import { CATEGORIES, categoryOptions, isWorkTrip } from "../labels";
 import { useApp } from "../state";
@@ -104,6 +105,8 @@ export function ExpenseForm({
         )
       : undefined;
   const companyPaid = v.paid_by === "company";
+  // Places already used, to pick rather than type again.
+  const journeys = [...data.expenses, ...data.quick];
   // A claim is made per tour.
   const reimbursable = !!v.tour_id && v.claim === "reimbursable";
   useEffect(() => {
@@ -320,8 +323,20 @@ export function ExpenseForm({
         </div>
         {transport && (
           <div className="grid-3">
-            <Input label="From" value={v.from} onChange={(x) => form.set("from", x)} placeholder="Home" />
-            <Input label="To" value={v.to} onChange={(x) => form.set("to", x)} placeholder="Railway station" />
+            <Combo
+              label="From"
+              value={v.from}
+              onChange={(x) => form.set("from", x)}
+              suggest={(typed) => matching(places(journeys, v.tour_id, v.to), typed)}
+              placeholder="Home"
+            />
+            <Combo
+              label="To"
+              value={v.to}
+              onChange={(x) => form.set("to", x)}
+              suggest={(typed) => matching(places(journeys, v.tour_id, v.from), typed)}
+              placeholder="Railway station"
+            />
             <Input label="By" value={v.mode} onChange={(x) => form.set("mode", x)} list={MODES} placeholder="Auto" />
           </div>
         )}

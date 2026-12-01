@@ -6,16 +6,18 @@ import { isMobile } from "./api";
 
 const stack: (() => void)[] = [];
 
-export function useOverlay(close: () => void) {
+/** `open` is for a layer that comes and goes within a component. */
+export function useOverlay(close: () => void, open = true) {
   const latest = useRef(close);
   latest.current = close;
   useEffect(() => {
+    if (!open) return;
     const entry = () => latest.current();
     stack.push(entry);
     return () => {
       stack.splice(stack.indexOf(entry), 1);
     };
-  }, []);
+  }, [open]);
 }
 
 export function listenForBack() {

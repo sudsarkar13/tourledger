@@ -3,7 +3,7 @@
 //! One person's data is small, so the UI reloads a whole snapshot after each
 //! change. Revisit if a ledger ever reaches tens of thousands of entries.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::NaiveDate;
 use serde::Serialize;
@@ -44,7 +44,7 @@ pub struct TourView {
     pub claim_state: &'static str,
     /// How my payments were made, and which have a picture.
     pub proof: Proof,
-    /// Its entries' ids, oldest day first and each day in the order to show.
+    /// Its entries' ids in the order things happened, oldest day first.
     pub timeline: Vec<String>,
 }
 
@@ -205,6 +205,32 @@ pub fn data(store: &Store, today: NaiveDate) -> Data {
         })
         .collect();
     tours.sort_by(|a, b| (&b.data.start_date, &b.id).cmp(&(&a.data.start_date, &a.id)));
+
+    // Screens list the latest on top: the newest date first, and within a tour's
+    // day the reverse of the order things happened. Reports read the other way.
+    // Only a tour's own day is reordered: entries of other tours on that date
+    // keep their places between them.
+    let place: HashMap<&str, usize> = tours
+        .iter()
+        .flat_map(|t| t.timeline.iter().enumerate())
+        .map(|(at, id)| (id.as_str(), at))
+        .collect();
+    let day = |e: &ExpenseView| (e.data.date.clone(), e.data.tour_id.clone());
+    let slots: Vec<_> = expenses.iter().map(day).collect();
+    let mut days: HashMap<_, Vec<ExpenseView>> = HashMap::new();
+    for e in expenses {
+        days.entry(day(&e)).or_default().push(e);
+    }
+    for entries in days.values_mut() {
+        // Last is taken first: the latest to happen, or else the latest typed.
+        entries.sort_by(|a, b| {
+            (place.get(a.id.as_str()), &a.id).cmp(&(place.get(b.id.as_str()), &b.id))
+        });
+    }
+    let expenses: Vec<_> = slots
+        .iter()
+        .filter_map(|slot| days.get_mut(slot)?.pop())
+        .collect();
 
     let mut payments: Vec<Item<Payment>> = load(store, PAYMENT);
     payments.sort_by(|a, b| (&b.data.date, &b.id).cmp(&(&a.data.date, &a.id)));

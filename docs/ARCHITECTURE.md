@@ -144,8 +144,9 @@ never in the claim. Colleague-paid items are in neither claim nor my spending.
 
 ## Arranged entries
 
-Entries are listed by date, and within a day as they were entered unless arranged
-by hand (`core::arrange`). A tour records that order as a list of expense ids
+A day's entries happened in the order they were entered unless arranged by hand
+(`core::arrange`). Reports list that first to last; `core::views` gives the screens
+the reverse, latest on top. A tour records that order as a list of expense ids
 (`order`), each day's run led by its date, so an entry given another date does not
 carry its old place along. Only days arranged by hand are listed. It is on the
 tour, not on the entries, so that arranging rewrites one record and cannot

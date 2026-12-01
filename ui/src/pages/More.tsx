@@ -214,14 +214,13 @@ export function ProfilePage() {
             {text("home_city", "Home city")}
             {text("phone", "Phone", "tel")}
             {text("email", "Email", "email")}
-            {text("upi_id", "UPI ID for reimbursement")}
             <Input
               label="Monthly income (₹)"
               value={String(v.monthly_income)}
               onChange={(x) => form.set("monthly_income", x)}
               error={form.errors.monthly_income}
               inputMode="decimal"
-              hint="Used only to estimate savings"
+              hint="Change it whenever your pay does. Used to estimate savings and the share going to EMIs."
             />
           </div>
           <p className="muted">

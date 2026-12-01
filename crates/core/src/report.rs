@@ -475,7 +475,6 @@ pub fn build(data: &Data, tour: &TourView, detail: bool, proof: bool, today: Nai
             text("Designation", company.map_or("", |c| &c.data.designation)),
             text("Department", company.map_or("", |c| &c.data.department)),
             text("Phone", &data.profile.phone),
-            text("UPI ID", &data.profile.upi_id),
         ]),
         details: keep(vec![
             text("Purpose", purpose),

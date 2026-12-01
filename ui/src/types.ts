@@ -115,7 +115,7 @@ export interface Tour {
   summary: Summary;
   claim_state: ClaimState;
   proof: Proof;
-  /** Its entries' ids, oldest day first and each day in the order to show. */
+  /** Its entries' ids in the order things happened, oldest day first. */
   timeline: string[];
 }
 
